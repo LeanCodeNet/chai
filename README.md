@@ -1,4 +1,6 @@
-# ☕ Chai
+<p align="center"><img src="Support/AppIcon.png" width="128" alt="Chai icon"></p>
+
+# Chai
 
 A tiny, free, open-source macOS menu bar app that keeps your Mac awake.
 
@@ -87,6 +89,7 @@ Sources/Chai/
   PowerSource.swift      Battery / AC detection
   Schedule.swift         Work-hours window logic
 Support/Info.plist       Bundle settings (LSUIElement = menu bar only)
+Support/AppIcon.*        App icon (edit the .svg; .icns/.png are generated)
 scripts/build-app.sh     Builds Chai.app and Chai.zip
 ```
 
@@ -99,7 +102,6 @@ Issues and pull requests are welcome. Ideas on the list:
 - [ ] Global keyboard shortcut
 - [ ] Notification when a timer ends
 - [ ] Usage stats
-- [ ] App icon
 - [ ] Notarized releases
 
 ## License

@@ -25,6 +25,7 @@ rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BIN_DIR/$APP_NAME" "$APP_DIR/Contents/MacOS/$APP_NAME"
 cp Support/Info.plist "$APP_DIR/Contents/Info.plist"
+cp Support/AppIcon.icns "$APP_DIR/Contents/Resources/AppIcon.icns"
 
 echo "==> Ad-hoc signing"
 codesign --force --sign - "$APP_DIR"
@@ -32,6 +33,9 @@ codesign --force --sign - "$APP_DIR"
 echo "==> Zipping"
 rm -f "$BUILD_DIR/$APP_NAME.zip"
 ditto -c -k --keepParent "$APP_DIR" "$BUILD_DIR/$APP_NAME.zip"
+
+# Make Finder/Dock pick up a changed icon right away
+touch "$APP_DIR"
 
 echo "Done: $APP_DIR"
 echo "Run it with: open $APP_DIR"
