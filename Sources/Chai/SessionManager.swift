@@ -18,6 +18,10 @@ final class SessionManager: ObservableObject {
     @Published private(set) var endDate: Date?
     @Published private(set) var trigger: Trigger = .manual
     @Published private(set) var power = PowerSource.current()
+    /// When "Keep apps active" last simulated input (shown in the menu).
+    @Published private(set) var lastNudge: Date?
+    /// Label of the duration button that started the current session.
+    @Published private(set) var selectedPreset: String?
 
     // MARK: - Settings (persisted)
 
@@ -42,17 +46,17 @@ final class SessionManager: ObservableObject {
             tick()
         }
     }
-    /// Send a tiny key press + mouse wiggle when idle, so Teams in a
-    /// Cloud PC / Remote Desktop session stays "Available".
-    @Published var keepRemoteActive: Bool {
+    /// Caffeine's "Keep apps active": simulate input after a while idle, so
+    /// Teams (on the Mac or in a Cloud PC) and similar apps stay "Available".
+    @Published var keepAppsActive: Bool {
         didSet {
-            save(keepRemoteActive, Keys.keepRemoteActive)
-            if keepRemoteActive && !ActivityNudger.hasPermission {
+            save(keepAppsActive, Keys.keepAppsActive)
+            if keepAppsActive && !ActivityNudger.hasPermission {
                 ActivityNudger.requestPermission()
             }
         }
     }
-    /// Only nudge while Windows App / Remote Desktop is the front window.
+    /// Only act while Windows App / Remote Desktop is the front window.
     @Published var nudgeOnlyInRemoteApp: Bool {
         didSet { save(nudgeOnlyInRemoteApp, Keys.nudgeOnlyInRemoteApp) }
     }
@@ -73,12 +77,13 @@ final class SessionManager: ObservableObject {
         static let lowBatteryCutoff = "lowBatteryCutoff"
         static let activateOnLaunch = "activateOnLaunch"
         static let schedule = "schedule"
-        static let keepRemoteActive = "keepRemoteActive"
-        static let nudgeOnlyInRemoteApp = "nudgeOnlyInRemoteApp"
+        static let keepAppsActive = "keepAppsActive"
+        static let nudgeOnlyInRemoteApp = "onlyInWindowsApp"
     }
 
-    /// Nudge after this much idle time. Teams goes Away after ~5 minutes.
-    private let nudgeAfterIdle: TimeInterval = 60
+    /// Act after this much idle time — same as Caffeine. Teams goes Away
+    /// after about 5 minutes.
+    static let idleThreshold: TimeInterval = 90
 
     init() {
         let d = UserDefaults.standard
@@ -87,15 +92,15 @@ final class SessionManager: ObservableObject {
             Keys.pauseOnBattery: false,
             Keys.lowBatteryCutoff: 20,
             Keys.activateOnLaunch: false,
-            Keys.keepRemoteActive: false,
-            Keys.nudgeOnlyInRemoteApp: true
+            Keys.keepAppsActive: false,
+            Keys.nudgeOnlyInRemoteApp: false
         ])
 
         allowDisplaySleep = d.bool(forKey: Keys.allowDisplaySleep)
         pauseOnBattery = d.bool(forKey: Keys.pauseOnBattery)
         lowBatteryCutoff = d.integer(forKey: Keys.lowBatteryCutoff)
         activateOnLaunch = d.bool(forKey: Keys.activateOnLaunch)
-        keepRemoteActive = d.bool(forKey: Keys.keepRemoteActive)
+        keepAppsActive = d.bool(forKey: Keys.keepAppsActive)
         nudgeOnlyInRemoteApp = d.bool(forKey: Keys.nudgeOnlyInRemoteApp)
         if let data = d.data(forKey: Keys.schedule),
            let saved = try? JSONDecoder().decode(Schedule.self, from: data) {
@@ -139,16 +144,18 @@ final class SessionManager: ObservableObject {
     // MARK: - Actions
 
     /// Start keeping the Mac awake. `nil` duration means until turned off.
-    func start(for duration: TimeInterval?) {
+    func start(for duration: TimeInterval?, preset: String? = nil) {
         isActive = true
         trigger = .manual
         endDate = duration.map { Date().addingTimeInterval($0) }
+        selectedPreset = preset ?? (duration == nil ? "∞" : nil)
         applyAssertion()
     }
 
     func stop() {
         isActive = false
         endDate = nil
+        selectedPreset = nil
         trigger = .manual
         applyAssertion()
     }
@@ -185,6 +192,7 @@ final class SessionManager: ObservableObject {
             isActive = true
             trigger = .schedule
             endDate = nil
+            selectedPreset = nil
         } else if !inWindow && wasInScheduleWindow && isActive && trigger == .schedule {
             stop()
         }
@@ -192,12 +200,14 @@ final class SessionManager: ObservableObject {
 
         applyAssertion()
 
-        // 4. Keep remote sessions (Teams in a Cloud PC) from going idle.
-        if keepRemoteActive,
+        // 4. Keep apps active: simulate input after 90 s idle (as Caffeine does).
+        if keepAppsActive,
            isActive, !isPaused,
            !nudgeOnlyInRemoteApp || ActivityNudger.isRemoteDesktopFrontmost,
-           ActivityNudger.secondsSinceLastInput >= nudgeAfterIdle {
+           ActivityNudger.systemIdleTime >= Self.idleThreshold,
+           ActivityNudger.hasPermission {
             ActivityNudger.nudge()
+            lastNudge = Date()
         }
     }
 
@@ -207,6 +217,24 @@ final class SessionManager: ObservableObject {
         } else {
             sleepController.release()
         }
+    }
+
+    /// One-line status for "Keep apps active", shown in the menu.
+    var appsActiveStatusText: String {
+        if !ActivityNudger.hasPermission {
+            return "Needs Accessibility access"
+        }
+        if !isActive {
+            return "Waiting: turn on Keep Mac Awake"
+        }
+        if nudgeOnlyInRemoteApp && !ActivityNudger.isRemoteDesktopFrontmost {
+            let front = ActivityNudger.frontmostAppName ?? "another app"
+            return "Waiting: \(front) is in front, not Windows App"
+        }
+        if let lastNudge {
+            return "Working · last at \(lastNudge.formatted(date: .omitted, time: .shortened))"
+        }
+        return "Ready · acts after 90 s idle"
     }
 
     // MARK: - Helpers

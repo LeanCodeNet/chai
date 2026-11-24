@@ -5,13 +5,20 @@ struct ChaiApp: App {
     @StateObject private var session = SessionManager()
 
     var body: some Scene {
+        // Native menu, styled by macOS like any other menu bar app.
         MenuBarExtra {
-            MenuView()
+            MenuContent()
                 .environmentObject(session)
         } label: {
             Image(systemName: session.menuBarSymbol)
                 .accessibilityLabel(session.isActive ? "Chai: on" : "Chai: off")
         }
-        .menuBarExtraStyle(.window)
+        .menuBarExtraStyle(.menu)
+
+        // Standard settings window (⌘,), with system-drawn corners.
+        Settings {
+            PanelView()
+                .environmentObject(session)
+        }
     }
 }

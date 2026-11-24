@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Always fully shown (nothing expands or collapses) so the menu bar popover
-/// never cuts anything off.
+/// All settings, always fully shown (nothing expands or collapses) so the
+/// menu bar panel never cuts anything off.
 struct SettingsView: View {
     @EnvironmentObject private var session: SessionManager
 
@@ -9,81 +9,119 @@ struct SettingsView: View {
     private let weekdayOrder = [2, 3, 4, 5, 6, 7, 1]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-
-            // Teams / Cloud PC
-            sectionTitle("Teams & Cloud PC")
-            Toggle("Keep Teams active (tiny key press when idle)", isOn: $session.keepRemoteActive)
-                .help("Every minute you're idle, taps Shift and moves the pointer 1 pixel, so Teams in your Cloud PC stays Available.")
-            Toggle("Only when Windows App is in front", isOn: $session.nudgeOnlyInRemoteApp)
-                .disabled(!session.keepRemoteActive)
-                .padding(.leading, 18)
-            if session.keepRemoteActive && !ActivityNudger.hasPermission {
-                HStack {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Text("Needs Accessibility permission")
-                        .font(.caption)
-                    Spacer()
-                    Button("Open Settings") {
-                        ActivityNudger.openAccessibilitySettings()
-                    }
-                    .controlSize(.small)
-                }
-                .padding(.leading, 18)
-            }
-
-            // Schedule
-            sectionTitle("Schedule")
-            Toggle("Keep awake on a schedule", isOn: $session.schedule.isEnabled)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 4) {
-                    ForEach(weekdayOrder, id: \.self) { day in
-                        dayChip(day)
-                    }
-                }
-                HStack {
-                    DatePicker("From", selection: minuteBinding(\.startMinute),
-                               displayedComponents: .hourAndMinute)
-                    Text("to").foregroundStyle(.secondary)
-                    DatePicker("To", selection: minuteBinding(\.endMinute),
-                               displayedComponents: .hourAndMinute)
-                }
-                .labelsHidden()
-            }
-            .padding(.leading, 18)
-            .disabled(!session.schedule.isEnabled)
-            .opacity(session.schedule.isEnabled ? 1 : 0.45)
-
-            // Battery
-            sectionTitle("Battery")
-            Toggle("Pause while on battery", isOn: $session.pauseOnBattery)
-            HStack {
-                Text("Turn off below")
-                Spacer()
-                Stepper(
-                    session.lowBatteryCutoff == 0 ? "Never" : "\(session.lowBatteryCutoff)%",
-                    value: $session.lowBatteryCutoff,
-                    in: 0...50,
-                    step: 5
-                )
-            }
-
-            // Startup
-            sectionTitle("Startup")
-            Toggle("Turn on when Chai starts", isOn: $session.activateOnLaunch)
-            Toggle("Start Chai at login", isOn: $session.launchAtLogin)
+        VStack(alignment: .leading, spacing: 12) {
+            general
+            teams
+            schedule
+            battery
         }
-        .toggleStyle(.checkbox)
-        .font(.callout)
     }
 
-    private func sectionTitle(_ title: String) -> some View {
-        Text(title)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.top, 4)
+    // MARK: - Sections
+
+    private var general: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "General", symbol: "gearshape")
+            VStack(spacing: 10) {
+                SwitchRow(title: "Let the display sleep", isOn: $session.allowDisplaySleep) {
+                    Text("Screen can turn off; the Mac keeps running")
+                }
+                Divider()
+                SwitchRow(title: "Turn on when Chai opens", isOn: $session.activateOnLaunch)
+                Divider()
+                SwitchRow(title: "Open Chai at login", isOn: $session.launchAtLogin)
+            }
+            .chaiCard()
+        }
     }
+
+    private var teams: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Keep apps active", symbol: "cursorarrow.rays")
+            VStack(alignment: .leading, spacing: 10) {
+                SwitchRow(title: "Keep apps active", isOn: $session.keepAppsActive) {
+                    appsActiveSubtitle
+                }
+                Divider()
+                SwitchRow(title: "Only when Windows App is in front", isOn: $session.nudgeOnlyInRemoteApp)
+                    .disabled(!session.keepAppsActive)
+                    .opacity(session.keepAppsActive ? 1 : 0.5)
+            }
+            .chaiCard()
+        }
+    }
+
+    /// Same height in every state, so the window never jumps.
+    @ViewBuilder
+    private var appsActiveSubtitle: some View {
+        if session.keepAppsActive && !ActivityNudger.hasPermission {
+            Button {
+                ActivityNudger.openAccessibilitySettings()
+            } label: {
+                Label("Allow Accessibility access…", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+            }
+            .buttonStyle(.plain)
+        } else if session.keepAppsActive {
+            Text(session.appsActiveStatusText)
+        } else {
+            Text("Keeps Teams and Cloud PC from going Away")
+        }
+    }
+
+    private var schedule: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Schedule", symbol: "calendar.badge.clock")
+            VStack(alignment: .leading, spacing: 10) {
+                SwitchRow(title: "Keep awake on a schedule", isOn: $session.schedule.isEnabled)
+
+                Group {
+                    HStack(spacing: 5) {
+                        ForEach(weekdayOrder, id: \.self) { day in
+                            dayChip(day)
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        DatePicker("From", selection: minuteBinding(\.startMinute),
+                                   displayedComponents: .hourAndMinute)
+                        Text("to")
+                            .foregroundStyle(.secondary)
+                        DatePicker("To", selection: minuteBinding(\.endMinute),
+                                   displayedComponents: .hourAndMinute)
+                        Spacer()
+                    }
+                    .labelsHidden()
+                    .datePickerStyle(.field)
+                }
+                .disabled(!session.schedule.isEnabled)
+                .opacity(session.schedule.isEnabled ? 1 : 0.45)
+            }
+            .chaiCard()
+        }
+    }
+
+    private var battery: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Battery", symbol: "battery.75")
+            VStack(spacing: 10) {
+                SwitchRow(title: "Pause on battery", isOn: $session.pauseOnBattery)
+                Divider()
+                HStack {
+                    Text("Turn off below")
+                    Spacer()
+                    Text(session.lowBatteryCutoff == 0 ? "Never" : "\(session.lowBatteryCutoff)%")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                    Stepper("Battery level", value: $session.lowBatteryCutoff, in: 0...50, step: 5)
+                        .labelsHidden()
+                        .controlSize(.small)
+                }
+            }
+            .chaiCard()
+        }
+    }
+
+    // MARK: - Pieces
 
     private func dayChip(_ day: Int) -> some View {
         let symbol = Calendar.current.veryShortWeekdaySymbols[day - 1]
@@ -97,12 +135,16 @@ struct SettingsView: View {
         } label: {
             Text(symbol)
                 .font(.caption.weight(.semibold))
-                .frame(width: 26, height: 22)
-                .background(isOn ? Color.accentColor : Color.secondary.opacity(0.15),
-                            in: RoundedRectangle(cornerRadius: 5))
+                .frame(width: 30, height: 26)
+                .background(
+                    Circle().fill(isOn ? Color.chai : Color.primary.opacity(0.08))
+                )
                 .foregroundStyle(isOn ? Color.white : Color.primary)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(Calendar.current.weekdaySymbols[day - 1])
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     private func minuteBinding(_ keyPath: WritableKeyPath<Schedule, Int>) -> Binding<Date> {
